@@ -44,14 +44,15 @@ We will add agent hook support to the `agentowners` crate behind a Cargo feature
 - agentowners takes on knowledge of each supported agent's hook format and must follow their changes.
 - The earlier shell hook is replaced; its test cases are now tests of `agentowners hook claude`.
 - `init` writes to agents' config files, so it must change only its own entry and leave the rest of the file as it was.
+- The hook sees only edits made through the agent's edit tools (Claude Code's `Edit` and `Write`, Codex's `apply_patch`). An edit made through a shell command gets no skills.
 - Out of scope: other hook events, blocking or approving edits, user-level (global) install, and agents not yet checked.
 
 ## Open questions
 
-- Whether Codex's hook config needs a TOML dependency under the feature.
+None.
 
 ## Verification
 
 - `cargo build` without the feature has no `hook` or `init` command: checked by a CLI test.
 - `cargo test --features hooks` runs each supported agent's recorded inputs through `hook` and checks the output shape, plus the behaviour list above.
-- For each supported agent, one edit in a live session shows the routed skill's text in the agent's context before the edit. Claude Code checked on 2026-12-06; Codex not yet.
+- For each supported agent, one edit in a live session shows the routed skill's text in the agent's context before the edit. Claude Code and Codex checked on 2026-12-06.

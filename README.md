@@ -18,8 +18,8 @@ This is a pilot. What is shown so far:
 - Path routing works and is tested: the same policy tree and paths always
   give the same result.
 - Two callers exist: the test script [tests/replay.py](tests/replay.py), and the
-  optional [agent hook](#agent-hooks-optional) that gives Claude Code the routed
-  skills before it edits a file.
+  optional [agent hook](#agent-hooks-optional) that gives Claude Code or Codex
+  the routed skills before it edits a file.
 - Routed skills reach the agent and get used. Over five cases and three
   repeats, an agent left to find skills itself followed 8 of 15 with
   `gpt-6.2-sol` and 2 of 15 with the cheaper `gpt-6-luna`; given the routed
@@ -122,14 +122,16 @@ agentowners resolve --root path/to/base-tree < changed-paths.json
 
 ## Agent hooks (optional)
 
-Built with the `hooks` feature, the binary can run as Claude Code's
-`PreToolUse` hook ([ADR 0004](docs/adrs/0004-agent-hooks-behind-a-cargo-feature.md)).
-Before Claude edits a file, the hook resolves that file and gives Claude the
-full `SKILL.md` of each routed skill. A default build has neither command.
+Built with the `hooks` feature, the binary can run as the `PreToolUse` hook
+of Claude Code or Codex
+([ADR 0004](docs/adrs/0004-agent-hooks-behind-a-cargo-feature.md)). Before the
+agent edits a file, the hook resolves that file and gives the agent the full
+`SKILL.md` of each routed skill. A default build has neither command.
 
 ```sh
 cargo install --locked --features hooks --git https://github.com/sirmews/agentowners
 agentowners init --agent claude              # adds the hook to .claude/settings.json
+agentowners init --agent codex               # adds the hook to .codex/hooks.json
 agentowners init --agent claude --uninstall  # removes only that entry
 ```
 
@@ -143,8 +145,18 @@ Skills are read from `.claude/skills/<id>/SKILL.md`, then
 - always exits 0, so it never blocks an edit.
 
 It reads the `AGENTOWNERS` files in the working tree, which suits hints while
-you work. `init` keeps the rest of `settings.json`, including key order, but
-rewrites its formatting. Claude Code is the only supported agent so far.
+you work. `init` keeps the rest of the config file, including key order, but
+rewrites its formatting.
+
+Codex differences:
+
+- Codex edits files through `apply_patch`, so the hook routes every file the
+  patch adds, updates, deletes or moves. An edit Codex makes with a shell
+  command is not seen.
+- Codex runs project hooks only in a trusted project, and only after you
+  review and trust the hook with `/hooks`.
+- Codex shows the model about 2,500 tokens of added context; beyond that it
+  saves the full text to a file and shows a preview with the file's path.
 
 ## Caller contract
 

@@ -32,8 +32,12 @@ fn repo() -> tempfile::TempDir {
 fn hook(root: &Path, session: &str, file: &str) -> Option<String> {
     let input = json!({"session_id": session, "hook_event_name": "PreToolUse", "tool_name": "Edit",
                        "tool_input": {"file_path": file}});
+    run_hook("claude", root, &input)
+}
+
+fn run_hook(agent: &str, root: &Path, input: &Value) -> Option<String> {
     let mut child = Command::new(bin())
-        .args(["hook", "claude"])
+        .args(["hook", agent])
         .env("CLAUDE_PROJECT_DIR", root)
         .env("TMPDIR", root.join(".tmp"))
         .stdin(Stdio::piped())
@@ -129,8 +133,12 @@ fn invalid_hook_input_does_not_block() {
 }
 
 fn init(root: &Path, extra: &[&str]) -> String {
+    init_agent("claude", root, extra)
+}
+
+fn init_agent(agent: &str, root: &Path, extra: &[&str]) -> String {
     let out = Command::new(bin())
-        .args(["init", "--agent", "claude", "--root"])
+        .args(["init", "--agent", agent, "--root"])
         .arg(root)
         .args(extra)
         .output()
@@ -206,4 +214,86 @@ fn symlinked_state_file_is_not_followed() {
     let ctx = hook(dir.path(), "s1", &abs(dir.path(), "db/migrations/0001.sql")).unwrap();
     assert!(ctx.contains("TOKEN-Q7"));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+}
+
+/// A `PreToolUse` input recorded from Codex 0.174.0 editing three files in one
+/// `apply_patch` call, with its session, cwd and transcript path replaced.
+fn codex_input(cwd: &Path, session: &str, files: &[&str]) -> Value {
+    let mut recorded: Value = serde_json::from_str(
+        r#"{"session_id":"01a24848-41c2-7c92-acc0-7597f6993e1d","turn_id":"01a24848-46d8-7433-9b8c-51a7853c6bac","transcript_path":"/home/user/.codex/sessions/rollout.jsonl","cwd":"/workspace","hook_event_name":"PreToolUse","model":"gpt-6-luna","permission_mode":"bypassPermissions","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: db/migrations/0001.sql\n@@\n+-- probe2\n*** Update File: notes.txt\n@@\n-bye\n+hi\n*** Add File: docs/new.md\n+x\n*** End Patch"},"tool_use_id":"exec-590bca4d-287a-470d-9c32-f2a647cf29fc"}"#,
+    )
+    .unwrap();
+    recorded["session_id"] = json!(session);
+    recorded["cwd"] = json!(cwd);
+    if !files.is_empty() {
+        let mut patch = String::from("*** Begin Patch\n");
+        for f in files {
+            patch.push_str(&format!("*** Update File: {f}\n@@\n+x\n"));
+        }
+        patch.push_str("*** End Patch");
+        recorded["tool_input"]["command"] = json!(patch);
+    }
+    recorded
+}
+
+#[test]
+fn codex_patch_routes_its_files_once_per_session() {
+    let dir = repo();
+    let root = dir.path();
+    let ctx = run_hook("codex", root, &codex_input(root, "c1", &[])).unwrap();
+    assert!(ctx.contains("TOKEN-Q7"), "{ctx}");
+    assert!(
+        ctx.contains("db/migrations/0001.sql, docs/new.md, notes.txt"),
+        "{ctx}"
+    );
+    assert_eq!(run_hook("codex", root, &codex_input(root, "c1", &[])), None);
+    // A later patch gets only the skills not yet sent.
+    let ctx = run_hook("codex", root, &codex_input(root, "c1", &["README.md"])).unwrap();
+    assert!(ctx.contains("docs-style (no SKILL.md"), "{ctx}");
+    assert!(!ctx.contains("TOKEN-Q7"), "{ctx}");
+}
+
+#[test]
+fn codex_in_a_subdirectory_routes_from_the_repository_root() {
+    let dir = repo();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let ctx = run_hook(
+        "codex",
+        root,
+        &codex_input(&root.join("db"), "c1", &["../README.md"]),
+    );
+    // `..` leaves db/, so the root's per-file rule applies.
+    assert!(ctx.unwrap().contains("docs-style"));
+    let ctx = run_hook(
+        "codex",
+        root,
+        &codex_input(&root.join("db"), "c2", &["migrations/0002.sql"]),
+    );
+    assert!(ctx.unwrap().contains("TOKEN-Q7"));
+}
+
+#[test]
+fn codex_tool_input_without_a_patch_gets_nothing() {
+    let dir = repo();
+    let mut input = codex_input(dir.path(), "c1", &[]);
+    input["tool_name"] = json!("Bash");
+    input["tool_input"] = json!({"command": "ls db"});
+    assert_eq!(run_hook("codex", dir.path(), &input), None);
+}
+
+#[test]
+fn codex_init_writes_hooks_json() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(init_agent("codex", dir.path(), &[]).contains("/hooks"));
+    let hooks: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join(".codex/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        hooks,
+        json!({"hooks": {"PreToolUse": [{"matcher": "apply_patch",
+            "hooks": [{"type": "command", "command": "agentowners hook codex"}]}]}})
+    );
+    assert!(init_agent("codex", dir.path(), &["--uninstall"]).starts_with("removed"));
 }

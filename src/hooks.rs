@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
@@ -18,20 +18,36 @@ use crate::tree::Tree;
 pub enum Agent {
     /// Claude Code
     Claude,
+    /// Codex
+    Codex,
 }
 
-const CLAUDE_COMMAND: &str = "agentowners hook claude";
-const CLAUDE_MATCHER: &str = "Edit|Write";
+impl Agent {
+    /// The project config file `init` edits, the tool matcher, and the hook command.
+    fn config(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Agent::Claude => (
+                ".claude/settings.json",
+                "Edit|Write",
+                "agentowners hook claude",
+            ),
+            Agent::Codex => (".codex/hooks.json", "apply_patch", "agentowners hook codex"),
+        }
+    }
+}
 
-/// What the agent sent: the session, the project root and the file to edit.
+/// What the agent sent: the session, the project root and the files to edit.
 struct Request {
     session: String,
     root: PathBuf,
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+fn text(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_string)
 }
 
 fn claude_request(input: &Value) -> Request {
-    let text = |v: &Value| v.as_str().map(str::to_string);
     let root = std::env::var_os("CLAUDE_PROJECT_DIR")
         .map(PathBuf::from)
         .or_else(|| text(&input["cwd"]).map(PathBuf::from))
@@ -39,16 +55,67 @@ fn claude_request(input: &Value) -> Request {
     Request {
         session: text(&input["session_id"]).unwrap_or_default(),
         root,
-        file: text(&input["tool_input"]["file_path"]).map(PathBuf::from),
+        files: text(&input["tool_input"]["file_path"])
+            .map(PathBuf::from)
+            .into_iter()
+            .collect(),
     }
 }
 
-fn claude_response(context: &str) -> Value {
+/// Codex edits files through `apply_patch`, whose patch text names each file
+/// on an `*** Add File:`, `*** Update File:`, `*** Delete File:` or
+/// `*** Move to:` line, relative to the session's working directory.
+fn codex_request(input: &Value) -> Request {
+    let cwd = text(&input["cwd"])
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let patch = text(&input["tool_input"]["command"]).unwrap_or_default();
+    let files = patch
+        .lines()
+        .filter_map(|line| {
+            [
+                "*** Add File: ",
+                "*** Update File: ",
+                "*** Delete File: ",
+                "*** Move to: ",
+            ]
+            .iter()
+            .find_map(|tag| line.strip_prefix(tag))
+        })
+        .map(|path| cwd.join(path.trim()))
+        .collect();
+    // Codex may run from a subdirectory; AGENTOWNERS files start at the repository root.
+    let root = cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(&cwd)
+        .to_path_buf();
+    Request {
+        session: text(&input["session_id"]).unwrap_or_default(),
+        root,
+        files,
+    }
+}
+
+/// Claude Code and Codex take added context in the same shape.
+fn response(context: &str) -> Value {
     json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context}})
 }
 
 /// The file's path relative to the project root, or `None` if it is outside.
 fn relative(root: &Path, file: &Path) -> Option<String> {
+    // Drop `.` and resolve `..` by name, as a patch path such as `../x` may hold them.
+    let mut clean = PathBuf::new();
+    for part in file.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other),
+        }
+    }
+    let file = clean.as_path();
     let rel = match file.strip_prefix(root) {
         Ok(rel) => rel.to_path_buf(),
         // The root may be reached through a symlink, as /tmp is on macOS.
@@ -77,15 +144,16 @@ fn state_path(session: &str) -> PathBuf {
     std::env::temp_dir().join(format!("agentowners-hook-{safe}"))
 }
 
-/// The context to give the agent before it edits `rel`, or `None` for nothing.
-fn context(root: &Path, rel: &str, session: &str) -> Option<String> {
-    let routed = Tree::open(root).and_then(|mut tree| tree.resolve(vec![rel.to_string()]));
+/// The context to give the agent before it edits `rels`, or `None` for nothing.
+fn context(root: &Path, rels: &[String], session: &str) -> Option<String> {
+    let names = rels.join(", ");
+    let routed = Tree::open(root).and_then(|mut tree| tree.resolve(rels.to_vec()));
     let skills = match routed {
         Ok(resolution) => resolution.skills().clone(),
         // A failed resolve is a routing failure, never "no skills" (ADR 0003).
         Err(e) => {
             return Some(format!(
-                "agentowners could not route {rel}, so its skills are unknown: {e}"
+                "agentowners could not route {names}, so their skills are unknown: {e}"
             ));
         }
     };
@@ -107,7 +175,7 @@ fn context(root: &Path, rel: &str, session: &str) -> Option<String> {
         return None;
     }
     let mut text =
-        format!("These skills apply to {rel} under this repository's AGENTOWNERS files:\n");
+        format!("These skills apply to {names} under this repository's AGENTOWNERS files:\n");
     for skill in &new {
         match skill_body(root, skill) {
             Some(body) => text.push_str(&format!(
@@ -147,29 +215,31 @@ pub fn hook(agent: Agent) -> Result<(), String> {
             return Ok(());
         }
     };
-    let Agent::Claude = agent;
-    let request = claude_request(&input);
-    let Some(file) = request.file else {
-        return Ok(());
+    let request = match agent {
+        Agent::Claude => claude_request(&input),
+        Agent::Codex => codex_request(&input),
     };
-    let Some(rel) = relative(&request.root, &file) else {
+    let mut rels: Vec<String> = request
+        .files
+        .iter()
+        .filter_map(|file| relative(&request.root, file))
+        .collect();
+    rels.sort();
+    rels.dedup();
+    if rels.is_empty() {
         return Ok(());
-    };
-    if let Some(text) = context(&request.root, &rel, &request.session) {
-        let out = claude_response(&text);
-        println!("{out}");
+    }
+    if let Some(text) = context(&request.root, &rels, &request.session) {
+        println!("{}", response(&text));
     }
     Ok(())
 }
 
-fn is_ours(hook: &Value) -> bool {
-    hook["command"].as_str() == Some(CLAUDE_COMMAND)
-}
-
-/// Adds the hook to, or removes it from, `<root>/.claude/settings.json`.
+/// Adds the hook to, or removes it from, the agent's project config file.
 pub fn init(agent: Agent, root: &Path, uninstall: bool) -> Result<String, String> {
-    let Agent::Claude = agent;
-    let path = root.join(".claude/settings.json");
+    let (file, matcher, command) = agent.config();
+    let is_ours = |hook: &Value| hook["command"].as_str() == Some(command);
+    let path = root.join(file);
     let mut settings: Value = match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
@@ -191,7 +261,7 @@ pub fn init(agent: Agent, root: &Path, uninstall: bool) -> Result<String, String
     let installed = groups.iter().any(|g| {
         g["hooks"]
             .as_array()
-            .is_some_and(|hs| hs.iter().any(is_ours))
+            .is_some_and(|hs| hs.iter().any(&is_ours))
     });
 
     let message = if uninstall {
@@ -209,8 +279,16 @@ pub fn init(agent: Agent, root: &Path, uninstall: bool) -> Result<String, String
         if installed {
             return Ok(format!("already installed: {}", path.display()));
         }
-        groups.push(json!({"matcher": CLAUDE_MATCHER, "hooks": [{"type": "command", "command": CLAUDE_COMMAND}]}));
-        format!("installed: {}", path.display())
+        groups
+            .push(json!({"matcher": matcher, "hooks": [{"type": "command", "command": command}]}));
+        match agent {
+            Agent::Claude => format!("installed: {}", path.display()),
+            // Codex runs a new project hook only after it is reviewed and trusted.
+            Agent::Codex => format!(
+                "installed: {} (trust it in Codex with /hooks before it runs)",
+                path.display()
+            ),
+        }
     };
     if groups.is_empty() {
         hooks.as_object_mut().unwrap().remove("PreToolUse");
