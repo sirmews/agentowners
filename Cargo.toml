@@ -1,0 +1,20 @@
+[package]
+name = "agentowners"
+version = "0.1.0"
+edition = "2024"
+description = "Resolve agent skills for changed paths from per-directory AGENTOWNERS files"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/sirmews/agentowners"
+keywords = ["agent-skills", "agents", "codeowners", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["/docs", "/evaluation", "/tests/replay.py", "/tests/timing.py", "/Dockerfile", "/.dockerignore", "/AGENTS.md", "/CLAUDE.md"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,7 @@
+[
+  {"id": "migration", "changed": ["db/migrations/0002_add_orders_customer_index.sql"]},
+  {"id": "api", "changed": ["api/orders.py"]},
+  {"id": "docs", "changed": ["docs/setup.md"]},
+  {"id": "api-and-migration", "changed": ["api/orders.py", "db/migrations/0002_add_orders_customer_index.sql"]},
+  {"id": "unmatched", "changed": ["README.md"]}
+]
