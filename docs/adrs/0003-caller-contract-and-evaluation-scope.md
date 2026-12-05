@@ -50,4 +50,4 @@ Why: `agentowners` decides which skill applies; what the skill does is up to its
 
 - A change cannot alter its own routing by editing the policy or by choosing an older fork point: checked by `tests/replay.py`.
 - A result with unmatched paths or a failed resolve is never reported as fully routed: checked by `tests/replay.py`.
-- Milestone 3 reports, for each routed skill, whether its body reached the agent with and without routing: checked by reading its saved logs. Not yet possible.
+- Milestone 3 reports, for each routed skill, whether its body reached the agent and was used, with and without routing: checked by reading its saved logs. Checked on 2026-12-05 with `gpt-6.2-sol` and `gpt-6-luna`; plan 0001 records the counts.
