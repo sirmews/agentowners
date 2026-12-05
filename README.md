@@ -17,14 +17,19 @@ This is a pilot. What is shown so far:
 
 - Path routing works and is tested: the same policy tree and paths always
   give the same result.
-- One caller exists, the test script [tests/replay.py](tests/replay.py). No
-  adapter for a real agent is included, so connecting the output to an agent
-  is up to you.
+- Two callers exist: the test script [tests/replay.py](tests/replay.py), and the
+  optional [agent hook](#agent-hooks-optional) that gives Claude Code the routed
+  skills before it edits a file.
 - Routed skills reach the agent and get used. Over five cases and three
   repeats, an agent left to find skills itself followed 8 of 15 with
   `gpt-6.2-sol` and 2 of 15 with the cheaper `gpt-6-luna`; given the routed
-  skills up front, both followed all 15. Two models and small cases; see
-  [evaluation/](evaluation/README.md).
+  skills up front, both followed all 15. With `gpt-6-luna`, naming the routed
+  skills without their text was also enough: 15 of 15.
+- The agent hook helps Claude Code where a skill's description doesn't say
+  which files it covers. On such cases Claude Code (Sonnet) followed 7 of 15
+  routed skills on its own and 15 of 15 with the hook. Where descriptions name
+  the paths, it found all 15 itself and the hook added nothing. Small cases;
+  see [evaluation/](evaluation/README.md).
 
 ## Install
 
@@ -114,6 +119,32 @@ agentowners resolve --root path/to/base-tree < changed-paths.json
   does not fail it. Invalid inputs, an unparsable policy file on the way up,
   and I/O failures exit 1 before any output is written. Usage errors exit 2
   via clap.
+
+## Agent hooks (optional)
+
+Built with the `hooks` feature, the binary can run as Claude Code's
+`PreToolUse` hook ([ADR 0004](docs/adrs/0004-agent-hooks-behind-a-cargo-feature.md)).
+Before Claude edits a file, the hook resolves that file and gives Claude the
+full `SKILL.md` of each routed skill. A default build has neither command.
+
+```sh
+cargo install --locked --features hooks --git https://github.com/sirmews/agentowners
+agentowners init --agent claude              # adds the hook to .claude/settings.json
+agentowners init --agent claude --uninstall  # removes only that entry
+```
+
+Skills are read from `.claude/skills/<id>/SKILL.md`, then
+`.agents/skills/<id>/SKILL.md`. The hook:
+
+- sends each routed skill once per session;
+- names a routed skill that has no `SKILL.md`, without its text;
+- says nothing for unmatched files and files outside the project;
+- reports a failed resolve to Claude as a routing failure;
+- always exits 0, so it never blocks an edit.
+
+It reads the `AGENTOWNERS` files in the working tree, which suits hints while
+you work. `init` keeps the rest of `settings.json`, including key order, but
+rewrites its formatting. Claude Code is the only supported agent so far.
 
 ## Caller contract
 
@@ -207,6 +238,8 @@ Output is deterministic: input order and duplicate paths do not affect it.
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --features hooks
+cargo clippy --locked --all-targets --features hooks -- -D warnings
 cargo build --release --locked
 python3 tests/replay.py target/release/agentowners
 python3 tests/timing.py target/release/agentowners

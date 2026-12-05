@@ -17,6 +17,7 @@ WORKDIR /opt/eval
 COPY evaluation/pi_smoke.mjs evaluation/delivery.mjs evaluation/cases.json ./
 COPY evaluation/skills ./skills
 COPY evaluation/repo ./repo
+COPY evaluation/opaque ./opaque
 USER node
 ENTRYPOINT ["node"]
 CMD ["/opt/eval/pi_smoke.mjs"]

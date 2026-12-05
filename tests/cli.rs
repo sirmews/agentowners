@@ -461,3 +461,14 @@ fn missing_or_non_directory_root_exits_1_and_names_the_path() {
         assert_fails(&out, &[name]);
     }
 }
+
+/// Without the `hooks` feature the binary has only `validate` and `resolve` (ADR 0004).
+#[cfg(not(feature = "hooks"))]
+#[test]
+fn default_build_has_no_hook_commands() {
+    for cmd in ["hook", "init"] {
+        let out = Command::new(bin()).arg(cmd).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{cmd} should be unknown");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("unrecognized subcommand"));
+    }
+}

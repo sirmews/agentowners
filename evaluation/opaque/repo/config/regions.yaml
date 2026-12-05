@@ -1,0 +1,4 @@
+default: us-east-1
+regions:
+  - us-east-1
+  - eu-west-1

@@ -1,3 +1,5 @@
+#[cfg(feature = "hooks")]
+mod hooks;
 mod policy;
 mod tree;
 
@@ -29,6 +31,26 @@ enum Command {
         #[arg(long)]
         root: PathBuf,
     },
+    /// Run as an agent's pre-tool hook: give it the skills routed to the file it will edit
+    #[cfg(feature = "hooks")]
+    Hook {
+        /// The agent running the hook
+        #[arg(value_enum)]
+        agent: hooks::Agent,
+    },
+    /// Add the hook to an agent's project config, or remove it
+    #[cfg(feature = "hooks")]
+    Init {
+        /// The agent to configure
+        #[arg(long, value_enum)]
+        agent: hooks::Agent,
+        /// Project directory
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Remove the hook instead of adding it
+        #[arg(long)]
+        uninstall: bool,
+    },
 }
 
 fn write_out(write: impl FnOnce(&mut io::StdoutLock) -> io::Result<()>) -> Result<(), String> {
@@ -58,6 +80,17 @@ fn run() -> Result<(), String> {
                 serde_json::to_writer(&mut *out, &resolution)?;
                 writeln!(out)
             })
+        }
+        #[cfg(feature = "hooks")]
+        Command::Hook { agent } => hooks::hook(agent),
+        #[cfg(feature = "hooks")]
+        Command::Init {
+            agent,
+            root,
+            uninstall,
+        } => {
+            let message = hooks::init(agent, &root, uninstall)?;
+            write_out(|out| writeln!(out, "{message}"))
         }
     }
 }

@@ -1,0 +1,7 @@
+[
+  {"id": "vendored", "changed": ["lib/retry.py"]},
+  {"id": "incident", "changed": ["jobs/cleanup.py"]},
+  {"id": "regions", "changed": ["config/regions.yaml"]},
+  {"id": "vendored-and-incident", "changed": ["lib/retry.py", "jobs/cleanup.py"]},
+  {"id": "unmatched", "changed": ["jobs/report.py"]}
+]

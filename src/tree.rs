@@ -16,6 +16,13 @@ pub struct Resolution {
     policy_changes: Vec<String>,
 }
 
+#[cfg(feature = "hooks")]
+impl Resolution {
+    pub fn skills(&self) -> &BTreeSet<String> {
+        &self.skills
+    }
+}
+
 #[derive(Serialize)]
 struct PathRouting {
     path: String,

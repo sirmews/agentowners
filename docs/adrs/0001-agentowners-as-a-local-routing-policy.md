@@ -11,7 +11,7 @@ status: accepted
 
 ## Decision
 
-Use repository-owned `AGENTOWNERS` files and a standalone Rust CLI. The caller supplies the policy tree and repository-relative changed paths; the resolver runs offline without Git, GitHub, a daemon, or a model SDK. The interface exposes policy diagnostics and a deterministic JSON routing result with skill IDs per path, the file and line each came from, and unmatched paths. Release a single installable binary; target prebuilt macOS and Linux binaries and a `cargo install` fallback.
+Use repository-owned `AGENTOWNERS` files and a standalone Rust CLI. The caller supplies the policy tree and repository-relative changed paths; the resolver runs offline without Git, GitHub, a daemon, or a model SDK. The interface exposes policy diagnostics and a deterministic JSON routing result with skill IDs per path, the file and line each came from, and unmatched paths. Release a single installable binary; target prebuilt macOS and Linux binaries and a `cargo install` fallback. The off-by-default `hooks` feature adds agent hook commands ([ADR 0004](0004-agent-hooks-behind-a-cargo-feature.md)); without it the binary has only `validate` and `resolve`.
 
 Any directory may hold an `AGENTOWNERS` file, and a path gets the skills of every file from its directory up to the root. [ADR 0002](0002-per-directory-agentowners-files.md) defines the format and resolution. Evaluate both paths of a rename. Specify a v1 glob subset rather than promising full CODEOWNERS compatibility.
 

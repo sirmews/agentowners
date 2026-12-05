@@ -1,11 +1,12 @@
 // Skill delivery check (evaluation/protocol.md).
 //
-// For each case, runs Pi twice on the same change: unrouted (the skill
-// catalog only) and routed (the catalog plus the bodies of the skills
-// `agentowners resolve` chose). Reports, for each routed skill, whether its
-// body reached the agent (loaded) and whether the agent followed it (used).
+// For each case, runs Pi three times on the same change: unrouted (the skill
+// catalog only), hinted (the catalog plus the names of the skills
+// `agentowners resolve` chose) and routed (the catalog plus those skills'
+// bodies). Reports, for each routed skill, whether its body reached the
+// agent (loaded) and whether the agent followed it (used).
 //
-//   node delivery.mjs --model <provider/id> [--repeats N] [--out DIR]
+//   node delivery.mjs --model <provider/id> [--suite DIR] [--repeats N] [--out DIR]
 //   node delivery.mjs --mock     offline self-check against a scripted model
 
 import assert from "node:assert/strict";
@@ -13,20 +14,25 @@ import { execFileSync, spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { parseArgs } from "node:util";
 
 const here = import.meta.dirname;
+const CONDITIONS = ["unrouted", "hinted", "routed"];
 const { values: args } = parseArgs({
   options: {
     model: { type: "string" },
     repeats: { type: "string", default: "1" },
+    suite: { type: "string" },
     out: { type: "string", default: join(tmpdir(), "delivery-out") },
     mock: { type: "boolean", default: false },
   },
 });
-if (!args.mock && !args.model) {
-  console.error("usage: node delivery.mjs --model <provider/id> [--repeats N] [--out DIR] | --mock");
+// A suite is a directory holding repo/, skills/ and cases.json; the default is this one.
+const suite = args.suite ? resolvePath(here, args.suite) : here;
+// The mock's expected counts are written for the default suite.
+if (args.mock ? args.suite : !args.model) {
+  console.error("usage: node delivery.mjs --model <provider/id> [--suite DIR] [--repeats N] [--out DIR] | --mock");
   process.exit(2);
 }
 
@@ -34,14 +40,14 @@ if (!args.mock && !args.model) {
 // The token appears only in the body, so a full read contains it, and the
 // line in the reply shows the agent followed the skill.
 const catalog = {};
-for (const id of (await readdir(join(here, "skills"))).sort()) {
-  const path = join(here, "skills", id, "SKILL.md");
+for (const id of (await readdir(join(suite, "skills"))).sort()) {
+  const path = join(suite, "skills", id, "SKILL.md");
   const body = await readFile(path, "utf8");
   const marker = body.match(/^applied: \S+ \S+$/m)?.[0];
   assert.ok(marker, `${path} has no applied line`);
   catalog[id] = { path, body, marker };
 }
-const cases = JSON.parse(await readFile(join(here, "cases.json"), "utf8"));
+const cases = JSON.parse(await readFile(join(suite, "cases.json"), "utf8"));
 
 function resolve(root, changed) {
   const out = execFileSync("agentowners", ["resolve", "--root", root], {
@@ -61,9 +67,21 @@ function prompt(changed) {
 
 function preload(routed) {
   return [
-    "These skills apply to the files in this change. Follow them.",
+    "These skills apply to the files in this change.",
     ...routed.map(id => `\n<skill name="${id}">\n${catalog[id].body}</skill>`),
   ].join("\n");
+}
+
+// The hinted condition names the routed skills but leaves the agent to load them.
+function hint(routed) {
+  return `These skills apply to the files in this change: ${routed.join(", ")}.`;
+}
+
+function systemPrompt(condition, routed) {
+  if (!routed.length) return [];
+  if (condition === "routed") return ["--append-system-prompt", preload(routed)];
+  if (condition === "hinted") return ["--append-system-prompt", hint(routed)];
+  return [];
 }
 
 // A scripted model for --mock: in the unrouted condition it reads each
@@ -106,7 +124,7 @@ async function runPi(cwd, model, changed, routed, condition) {
     "--mode", "json", "--no-session", "--no-extensions", "--no-context-files",
     "--no-skills", "--no-prompt-templates", "--tools", "read", "--model", model,
     ...Object.values(catalog).flatMap(s => ["--skill", s.path]),
-    ...(condition === "routed" && routed.length ? ["--append-system-prompt", preload(routed)] : []),
+    ...systemPrompt(condition, routed),
     prompt(changed),
   ];
   const pi = spawn("pi", piArgs, { cwd, stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
@@ -155,16 +173,16 @@ const results = [];
 try {
   for (const c of cases) {
     for (let repeat = 1; repeat <= Number(args.repeats); repeat++) {
-      const conditions = Math.random() < 0.5 ? ["unrouted", "routed"] : ["routed", "unrouted"];
+      const conditions = CONDITIONS.map(c => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
       for (const condition of conditions) {
         const cwd = await mkdtemp(join(tmpdir(), `case-${c.id}-`));
-        await cp(join(here, "repo"), cwd, { recursive: true });
+        await cp(join(suite, "repo"), cwd, { recursive: true });
         const routed = resolve(cwd, c.changed);
         // For --mock only. In the unrouted docs case the scripted model skips
         // the skill, so the check also sees a miss being counted as one.
         const skip = condition === "unrouted" && c.id === "docs";
         plan = {
-          reads: condition === "unrouted" && !skip ? routed.map(id => catalog[id].path) : [],
+          reads: condition !== "routed" && !skip ? routed.map(id => catalog[id].path) : [],
           reply: skip ? "" : routed.map(id => catalog[id].marker).join("\n"),
         };
         firstRequest = null;
@@ -183,6 +201,11 @@ try {
           // The preloaded bodies must be in the very first model request.
           for (const id of routed) assert.ok(firstRequest.includes(catalog[id].marker.split(" ").at(-1)), id);
         }
+        if (args.mock && condition === "hinted" && routed.length) {
+          // The hint names the skills without their bodies.
+          assert.ok(firstRequest.includes(JSON.stringify(hint(routed)).slice(1, -1)));
+          for (const id of routed) assert.ok(!firstRequest.includes(catalog[id].marker.split(" ").at(-1)), id);
+        }
         console.log(JSON.stringify(results.at(-1)));
       }
     }
@@ -192,7 +215,7 @@ try {
 }
 
 const summary = {};
-for (const condition of ["unrouted", "routed"]) {
+for (const condition of CONDITIONS) {
   const runs = results.filter(r => r.condition === condition && !r.error);
   const count = key => runs.reduce((n, r) => n + Object.values(r[key]).filter(Boolean).length, 0);
   summary[condition] = {

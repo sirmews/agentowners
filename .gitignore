@@ -5,3 +5,6 @@ node_modules/
 .DS_Store
 .env
 delivery-out/
+claude-out/
+delivery-out-opaque/
+claude-out-opaque/
