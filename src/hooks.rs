@@ -89,8 +89,15 @@ fn context(root: &Path, rel: &str, session: &str) -> Option<String> {
             ));
         }
     };
-    let state = state_path(session);
-    let sent = fs::read_to_string(&state).unwrap_or_default();
+    // Without a session there is nothing to dedupe against, and on a shared
+    // temp directory a symlink at the state path could redirect the append.
+    let state = (!session.is_empty())
+        .then(|| state_path(session))
+        .filter(|p| !fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()));
+    let sent = state
+        .as_ref()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .unwrap_or_default();
     let sent: Vec<&str> = sent.lines().collect();
     let new: Vec<&String> = skills
         .iter()
@@ -112,11 +119,13 @@ fn context(root: &Path, rel: &str, session: &str) -> Option<String> {
             )),
         }
     }
-    let mut record = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&state)
-        .ok();
+    let mut record = state.and_then(|p| {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .ok()
+    });
     for skill in &new {
         if let Some(f) = record.as_mut() {
             let _ = writeln!(f, "{skill}");

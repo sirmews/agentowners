@@ -185,3 +185,25 @@ fn init_creates_settings_and_uninstall_empties_them() {
     .unwrap();
     assert_eq!(left, json!({}));
 }
+
+#[test]
+fn empty_session_resends_rather_than_sharing_state() {
+    let dir = repo();
+    let file = abs(dir.path(), "db/migrations/0001.sql");
+    assert!(hook(dir.path(), "", &file).unwrap().contains("TOKEN-Q7"));
+    assert!(hook(dir.path(), "", &file).unwrap().contains("TOKEN-Q7"));
+    assert!(!dir.path().join(".tmp/agentowners-hook-").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_state_file_is_not_followed() {
+    let dir = repo();
+    let target = dir.path().join("victim.txt");
+    std::fs::write(&target, "untouched\n").unwrap();
+    std::fs::create_dir_all(dir.path().join(".tmp")).unwrap();
+    std::os::unix::fs::symlink(&target, dir.path().join(".tmp/agentowners-hook-s1")).unwrap();
+    let ctx = hook(dir.path(), "s1", &abs(dir.path(), "db/migrations/0001.sql")).unwrap();
+    assert!(ctx.contains("TOKEN-Q7"));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+}
