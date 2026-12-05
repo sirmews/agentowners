@@ -21,7 +21,7 @@ We will add agent hook support to the `agentowners` crate behind a Cargo feature
   - `agentowners hook <agent>` reads that agent's pre-tool hook input on stdin. If the tool is about to edit a file, it resolves that file in-process and writes the agent's "add context" response containing the full `SKILL.md` of each routed skill. Skills are looked up at `.claude/skills/<id>/SKILL.md`, then `.agents/skills/<id>/SKILL.md`.
   - `agentowners init --agent <agent>` adds the hook entry to that agent's project config file, and `--uninstall` removes only that entry.
 - **Behaviour,** the same for every agent:
-  - Each skill is sent once per session.
+  - Each skill is sent once per session. The skills sent are recorded in a file in the temp directory named after the session ID. With no session ID, or a symlink at that path, skills are re-sent rather than recorded.
   - A routed skill with no `SKILL.md` is named without its text.
   - Unmatched files and files outside the project produce nothing.
   - A failed resolve is reported to the agent as a routing failure, not as "no skills" ([ADR 0003](0003-caller-contract-and-evaluation-scope.md), decision 2).
@@ -35,7 +35,7 @@ We will add agent hook support to the `agentowners` crate behind a Cargo feature
 - **A separate Go program on agenthooks, calling `agentowners resolve`.** It gets ten agents' formats for little code, but adds a second toolchain and binary, and inherits a young library whose capability table disagrees with another project's.
 - **Linking agenthooks into the binary through cgo or WebAssembly.** Rejected: it brings Go's runtime and toolchain into every build.
 - **A full Rust port of agenthooks.** Rejected: maintaining every event and agent is a separate product.
-- **The shell script in `integrations/claude-code/` only.** It works for Claude Code, but needs `jq`, a second process per edit, and a separate copy for each agent.
+- **A standalone shell script hook only.** It works for Claude Code, but needs `jq`, a second process per edit, and a separate copy for each agent.
 - **A separate workspace crate instead of a feature.** It's cleaner, but needs the resolver split into a library first. The feature gives the same isolation for less change.
 
 ## Consequences
@@ -48,7 +48,6 @@ We will add agent hook support to the `agentowners` crate behind a Cargo feature
 
 ## Open questions
 
-- Where the once-per-session state is kept. The shell hook uses a file in the temp directory named after the session ID.
 - Whether Codex's hook config needs a TOML dependency under the feature.
 
 ## Verification
