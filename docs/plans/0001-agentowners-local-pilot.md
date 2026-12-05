@@ -24,12 +24,12 @@ As of 2026-12-05, on macOS arm64 with rustc 1.93.0 and Docker 29.8.2:
 | --- | --- | --- |
 | 1. Contract | verified | 19 CLI tests pass, covering each item in ADR 0002's Verification section. |
 | 2. Resolver and caller contract | verified | Every command below passed on the host and in Docker. Startup median 3.3 ms; routing 10,000 paths against 20 `AGENTOWNERS` files median 38.2 ms, on an Apple M4 Pro. |
-| 3. Skill delivery | in progress | Runner, five cases and a five-skill catalog built. Both offline checks pass in Docker. No real model has been run: that needs a provider key. |
+| 3. Skill delivery | verified | Both offline checks pass in Docker. Real run on 2026-12-05, Pi 1.8.0, `openai/gpt-6.2-sol`, 3 repeats, 0 errors: unrouted loaded 15 of 15 routed skills and used 8; routed loaded 15 and used 15. Unrouted, the agent read each skill from the catalog but often did not follow it; the gap is in use, not discovery. Same run with `openai/gpt-6-luna`: unrouted loaded 2 of 15 and used 2; routed loaded and used 15 of 15; the gap is in discovery. |
 | 4. Version control | verified | Repository on `main`, pushed to `github.com/sirmews/agentowners`. |
 | 5. Release metadata | verified | Licence (`MIT`), description and `repository` present; the dry run exits 0 with no metadata warning. Nothing has been published to crates.io. |
 | 6. Pinned image digests | verified | All three `FROM` lines pinned; both images rebuilt and run. |
 
-Not shown by these checks: only one caller, `tests/replay.py`, is proven; Docker was run on linux/arm64 only; no binary has been built for distribution.
+Not shown by these checks: delivery was run on two models and five small cases; only one caller, `tests/replay.py`, is proven; Docker was run on linux/arm64 only; no binary has been built for distribution.
 
 ## Milestones and verification
 

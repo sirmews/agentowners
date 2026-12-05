@@ -6,7 +6,7 @@ COPY src ./src
 RUN cargo build --release --locked
 
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
-RUN npm install --global @mariozechner/pi-coding-agent@0.73.1 \
+RUN npm install --global @earendil-works/pi-coding-agent@1.8.0 \
     && pi --version
 COPY --from=build /build/target/release/agentowners /usr/local/bin/agentowners
 ENV HOME=/tmp/agent-home \

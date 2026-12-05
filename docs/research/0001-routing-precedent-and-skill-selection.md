@@ -26,7 +26,7 @@ ADR 0001 borrows its model from CODEOWNERS, relies on globset for matching, and 
 | R7 | Automatic skill selection is a reliable baseline | contradicted | Vercel reports the skill was never invoked in 56% of eval cases and scored the same as no docs (53%). An explicit instruction raised triggering to 95%+ and the pass rate to 79%, with results swinging on wording. Always-present context scored 100%. Pi's docs say a model "might fail to load a relevant skill". | [Vercel][vercel], [Pi skills docs][pi] |
 | R8 | Path-scoped guidance already exists | confirmed | Claude Code path-scoped rules, Cursor `globs`, Copilot path-specific instructions and nested AGENTS.md all attach guidance by path while an agent works on matching files. None was shown to resolve a pull request diff against a pinned policy. | [Claude Code][cc], [Cursor][cursor], [Copilot][copilot], [AGENTS.md][agentsmd] |
 | R9 | Override is the only precedent for overlapping rules | mixed | CODEOWNERS uses last match wins and nested AGENTS.md uses nearest wins. Copilot combines path-specific and repository-wide instructions. | [GitHub][gh-co], [Copilot][copilot], [AGENTS.md][agentsmd] |
-| R10 | The pinned Pi version exists | confirmed | `npm view @mariozechner/pi-coding-agent@0.73.1 version` printed `0.73.1`. | npm |
+| R10 | The pinned Pi version exists | confirmed | `npm view @earendil-works/pi-coding-agent version` printed `1.8.0`. The old `@mariozechner` package is deprecated in its favour. | npm |
 | R11 | An AGENTOWNERS project already exists | not verified | One web search found none, only adjacent posts on CODEOWNERS for agent-authored changes. | web search |
 
 ## Implications
@@ -41,7 +41,7 @@ ADR 0001 borrows its model from CODEOWNERS, relies on globset for matching, and 
 ## Limits
 
 - R7 is one vendor's eval of its own framework, plus one line of Pi documentation.
-- The Pi skills page read was the main branch, not version 0.73.1.
+- The Pi skills page read was the main branch, not version 1.8.0.
 - R11 is a single search and does not show absence.
 - Whether Copilot code review applies path-specific instructions was not checked.
 - R3 was run on macOS only.

@@ -20,8 +20,11 @@ This is a pilot. What is shown so far:
 - One caller exists, the test script [tests/replay.py](tests/replay.py). No
   adapter for a real agent is included, so connecting the output to an agent
   is up to you.
-- Whether routed skills reach the agent and get used has not been measured.
-  The planned check is described in [evaluation/](evaluation/README.md).
+- Routed skills reach the agent and get used. Over five cases and three
+  repeats, an agent left to find skills itself followed 8 of 15 with
+  `gpt-6.2-sol` and 2 of 15 with the cheaper `gpt-6-luna`; given the routed
+  skills up front, both followed all 15. Two models and small cases; see
+  [evaluation/](evaluation/README.md).
 
 ## Install
 

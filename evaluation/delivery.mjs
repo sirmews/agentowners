@@ -171,8 +171,11 @@ try {
         const run = await runPi(cwd, model, c.changed, routed, condition);
         const label = `${c.id}.${condition}.${repeat}`;
         await writeFile(join(args.out, `${label}.jsonl`), run.stdout);
-        if (run.exit !== 0) {
-          results.push({ case: c.id, condition, repeat, routed, error: `exit ${run.exit}`, stderr: run.stderr.slice(-2000) });
+        // Pi exits 0 even when the model call fails, so check its events too.
+        const apiError = run.stdout.split("\n").filter(Boolean).map(l => JSON.parse(l))
+          .find(e => e.type === "message_end" && e.message?.stopReason === "error")?.message.errorMessage;
+        if (run.exit !== 0 || apiError) {
+          results.push({ case: c.id, condition, repeat, routed, error: apiError ?? `exit ${run.exit}`, stderr: run.stderr.slice(-2000) });
         } else {
           results.push({ case: c.id, condition, repeat, routed, ...measure(run.stdout, routed, condition) });
         }

@@ -97,7 +97,7 @@ try {
   assert.deepEqual(readComplete, [{ turn: 1, complete: false }, { turn: 2, complete: true }]);
   assert.equal(turns, 3);
   console.log(JSON.stringify({
-    status: "passed", pi: "0.73.1", provider: "loopback-mock",
+    status: "passed", pi: "1.8.0", provider: "loopback-mock",
     catalogOnlyAtTurnZero: true, readComplete, firstFullBodyRequest: 3, turns,
   }));
 } finally {

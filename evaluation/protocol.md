@@ -38,7 +38,7 @@ Report the count of routed skills loaded and used per condition. Loads of skills
 
 ## Running
 
-Build from the repository root. The image holds Pi 0.73.1, the `agentowners` binary, the catalog and the cases.
+Build from the repository root. The image holds Pi 1.8.0 (`@earendil-works/pi-coding-agent`), the `agentowners` binary, the catalog and the cases.
 
 ```sh
 docker build -f evaluation/Dockerfile -t agentowners-eval .
@@ -53,11 +53,11 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
   --cap-drop ALL --security-opt no-new-privileges agentowners-eval /opt/eval/delivery.mjs --mock
 ```
 
-The real check needs a model and its key. Pass the key from your environment rather than writing it anywhere, and pick a model from `pi --list-models`:
+The real check needs a model and its key. Keep the key in an untracked `.env` (`OPENAI_API_KEY=...`), pass it at run time, and pick a model from `pi --list-models`:
 
 ```sh
-docker run --rm -e ANTHROPIC_API_KEY -v "$PWD/delivery-out:/out" \
-  agentowners-eval /opt/eval/delivery.mjs --model anthropic/<model-id> --repeats 3 --out /out
+docker run --rm --env-file .env -v "$PWD/delivery-out:/out" \
+  agentowners-eval /opt/eval/delivery.mjs --model openai/gpt-6-luna --repeats 3 --out /out
 ```
 
 It prints one line per run and a summary, and writes the agent's raw logs and `results.json` to the output directory. Each case runs once per condition per repeat, so `--repeats 3` makes 30 model sessions.
