@@ -254,10 +254,10 @@ fn codex_patch_routes_its_files_once_per_session() {
 }
 
 #[test]
-fn codex_in_a_subdirectory_routes_from_the_repository_root() {
+fn codex_in_a_subdirectory_routes_from_where_init_installed_it() {
     let dir = repo();
     let root = dir.path();
-    std::fs::create_dir(root.join(".git")).unwrap();
+    init_agent("codex", root, &[]);
     let ctx = run_hook(
         "codex",
         root,
@@ -296,4 +296,20 @@ fn codex_init_writes_hooks_json() {
             "hooks": [{"type": "command", "command": "agentowners hook codex"}]}]}})
     );
     assert!(init_agent("codex", dir.path(), &["--uninstall"]).starts_with("removed"));
+}
+
+#[test]
+fn codex_ignores_an_ancestor_that_did_not_install_the_hook() {
+    // Someone else's directory above the project, with `.git` and a policy
+    // that would route every file, must not become the root.
+    let dir = repo();
+    let above = dir.path();
+    std::fs::create_dir(above.join(".git")).unwrap();
+    std::fs::write(above.join("AGENTOWNERS"), "docs-style\n").unwrap();
+    let project = above.join("project");
+    std::fs::create_dir(&project).unwrap();
+    assert_eq!(
+        run_hook("codex", above, &codex_input(&project, "c1", &["README.md"])),
+        None
+    );
 }

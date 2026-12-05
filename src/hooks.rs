@@ -84,10 +84,13 @@ fn codex_request(input: &Value) -> Request {
         })
         .map(|path| cwd.join(path.trim()))
         .collect();
-    // Codex may run from a subdirectory; AGENTOWNERS files start at the repository root.
+    // Codex may run from a subdirectory. The root is where `init` installed
+    // this hook, the nearest ancestor whose .codex/hooks.json runs it: a
+    // project layer the user trusted, unlike any directory holding `.git`.
+    let (file, _, command) = Agent::Codex.config();
     let root = cwd
         .ancestors()
-        .find(|dir| dir.join(".git").exists())
+        .find(|dir| fs::read_to_string(dir.join(file)).is_ok_and(|t| t.contains(command)))
         .unwrap_or(&cwd)
         .to_path_buf();
     Request {
